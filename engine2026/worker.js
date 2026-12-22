@@ -7,9 +7,9 @@ async function initialize(wanted){
   for(let i=0;i<parts.length;i++){let r=await fetch(new URL(parts[i],self.location.href));if(!r.ok)throw Error('Không tải được mạng NNUE phần '+(i+1));let b=new Uint8Array(await r.arrayBuffer());net.set(b,offset);offset+=b.length;postMessage({progress:i+1,total:6});}
   if(offset!==net.length)throw Error('Kích thước NNUE không đúng');
   let hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',net)),b=>b.toString(16).padStart(2,'0')).join('');if(hash!==expected)throw Error('Mạng NNUE bị sai checksum');
-  let config={locateFile:f=>new URL(f,self.location.href).href,preRun:[m=>{(m||config).FS.writeFile('/pikafish.nnue',net)}]};
+  let config={pthreadMainJs:new URL('pikafish-mt.js',self.location.href).href,locateFile:f=>new URL(f,self.location.href).href,preRun:[m=>{(m||config).FS.writeFile('/pikafish.nnue',net)}]};
   engine=await FishEngine(config);net=null;
-  engine.addMessageListener(line=>postMessage({line:String(line)}));engine.postMessage('uci');engine.postMessage('setoption name Threads value '+threads);engine.postMessage('setoption name Hash value '+(threads>1?64:32));engine.postMessage('isready');
+  engine.addMessageListener(line=>postMessage({line:String(line)}));engine.postMessage('uci');engine.postMessage('setoption name Threads value '+threads);engine.postMessage('setoption name Hash value '+(threads>1?64:48));engine.postMessage('isready');
   postMessage({ready:true,threads,version:'Pikafish dev 2026-12-02'});
 }
 onmessage=e=>{if(e.data.init){initialize(e.data.threads).catch(err=>postMessage({fatal:String(err),kind}));return}try{if(!engine)throw Error('Engine chưa sẵn sàng');for(let cmd of e.data.commands||[])engine.postMessage(cmd)}catch(err){postMessage({fatal:String(err),kind})}};

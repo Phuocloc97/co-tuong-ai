@@ -19,18 +19,44 @@ board.onclick=e=>{let r=board.getBoundingClientRect(),x=Math.round(((e.clientX-r
 $('flip').onclick=()=>{flip=!flip;draw()};$('moveMode').onclick=()=>selectMode('move');$('erase').onclick=()=>selectMode('erase');$('start').onclick=()=>{save();state=parse(initial);setSide('w')};$('clear').onclick=()=>{save();state=Array(90).fill('');change()};$('undo').onclick=()=>{let h=history.pop();if(h){state=h.state;setSide(h.side)}};$('red').onclick=()=>setSide('w');$('black').onclick=()=>setSide('b');$('help').onclick=()=>$('guide').showModal();$('closeHelp').onclick=()=>$('guide').close();
 $('loadFen').onclick=()=>{try{let f=$('fen').value.trim(),n=parse(f);save();state=n;setSide(f.split(/\s+/)[1]==='b'?'b':'w')}catch(e){$('status').textContent=e.message}};$('copyFen').onclick=async()=>{try{await navigator.clipboard.writeText(fen());$('status').textContent='Đã sao chép FEN.'}catch{ $('fen').select();}};
 function validate(){for(let i=0;i<90;i++)if(state[i]&&!placementOK(state[i],i))throw Error('Quân '+names[state[i].toUpperCase()]+' đặt sai vị trí. Kiểm tra bàn cờ.');for(let p of 'Kk'){if(state.filter(x=>x===p).length!==1)throw Error('Cần đúng một Tướng mỗi bên.');let i=state.indexOf(p),y=Math.floor(i/9),x=i%9;if(x<3||x>5||(p==='K'?y<7:y>2))throw Error('Tướng phải ở trong cung.')}for(let p of 'ABNRCPabnrcp'){let limit=p.toUpperCase()==='P'?5:2;if(state.filter(x=>x===p).length>limit)throw Error('Quá số quân '+names[p.toUpperCase()]+'.')}let a=state.indexOf('K'),b=state.indexOf('k');if(a%9===b%9&&!state.some((p,i)=>p&&i>b&&i<a&&i%9===a%9))throw Error('Hai Tướng đang đối mặt trực tiếp.')}
-function cancel(){if(playMode)$('retryMachine').hidden=!ai[side]||gameOver;clearTimeout(timeout);if(worker)worker.terminate();worker=null;ready=false;busy=false;job=null;$('analyse').disabled=false;$('stop').hidden=true;$('status').textContent='Đã dừng phân tích.'}
-function finish(){clearTimeout(timeout);busy=false;$('analyse').disabled=false;$('stop').hidden=true;job=null}
-function showInfo(line){let d=line.match(/\bdepth (\d+)/),s=line.match(/\bscore (cp|mate) (-?\d+)/),v=line.match(/\bpv (.+)/);if(!d||!s||!v)return;let moves=v[1].split(/\s+/).filter(x=>coords(x));if(!moves.length)return;pv=moves;best=moves[0];let n=Number(s[2])*(originSide==='w'?1:-1);$('score').textContent=s[1]==='mate'?(n>0?'Đỏ bí '+n:'Đen bí '+Math.abs(n)):(n>=0?'+':'')+(n/100).toFixed(2);$('depth').textContent='Độ sâu '+d[1]+' · '+(s[1]==='mate'?'Engine tìm thấy chuỗi chiếu bí':'Điểm theo góc nhìn Đỏ');$('liveStat').textContent='Đỏ '+$('score').textContent+' · D'+d[1]+' · '+describe(best,origin);$('liveStat').hidden=false;$('best').textContent=describe(best,origin);$('result').hidden=false;let tmp=origin.slice();$('pv').replaceChildren();pv.forEach((m,i)=>{let b=document.createElement('button');b.textContent=(i+1)+'. '+describe(m,tmp);b.onclick=()=>showStep(i+1);b.disabled=playMode;$('pv').append(b);let [a,z]=coords(m);tmp[z]=tmp[a];tmp[a]=''});draw()}
+function cancel(){wantMoveNow=false;if(playMode)$('retryMachine').hidden=!ai[side]||gameOver;clearTimeout(timeout);if(worker)worker.terminate();worker=null;ready=false;busy=false;job=null;$('analyse').disabled=false;$('stop').hidden=true;$('status').textContent='Đã dừng phân tích.'}
+function finish(){clearTimeout(timeout);busy=false;$('analyse').disabled=false;$('stop').hidden=true;job=null;updateMoveButton()}
+function showInfo(line){let d=line.match(/\bdepth (\d+)/),s=line.match(/\bscore (cp|mate) (-?\d+)/),v=line.match(/\bpv (.+)/);if(!d||!s||!v)return;let moves=v[1].split(/\s+/).filter(x=>coords(x));if(!moves.length)return;pv=moves;best=moves[0];let n=Number(s[2])*(originSide==='w'?1:-1);$('score').textContent=s[1]==='mate'?(n>0?'Đỏ thắng sau '+n:'Đen thắng sau '+Math.abs(n)):(n>=0?'+':'')+(n/100).toFixed(2);$('depth').textContent='Độ sâu '+d[1]+' · '+(s[1]==='mate'?'Engine tìm thấy chuỗi chiếu bí':'Điểm theo góc nhìn Đỏ');$('liveStat').textContent=(s[1]==='mate'?'':'Đỏ ')+$('score').textContent+' · D'+d[1]+' · '+describe(best,origin);$('liveStat').hidden=false;$('best').textContent=describe(best,origin);$('result').hidden=false;let tmp=origin.slice();$('pv').replaceChildren();pv.forEach((m,i)=>{let b=document.createElement('button');b.textContent=(i+1)+'. '+describe(m,tmp);b.onclick=()=>showStep(i+1);b.disabled=playMode;$('pv').append(b);let [a,z]=coords(m);tmp[z]=tmp[a];tmp[a]=''});draw()}
 function describe(m,pos){let q=coords(m);if(!q)return m;let p=pos?.[q[0]];return (p?names[p.toUpperCase()]+' ':'')+m.slice(0,2)+' → '+m.slice(2)}
-function startJob(){if(!job)return;clearTimeout(timeout);$('status').textContent='Pikafish '+engineVersion+' · '+engineThreads+' luồng · đang tính…';let cmd=job.continuous?(engineThreads>1?'go infinite':'go movetime 15000'):'go movetime '+job.time;if(!job.continuous)timeout=setTimeout(()=>{cancel();$('status').textContent='Engine quá thời gian. Thử lại.'},job.time+30000);worker.postMessage({commands:[job.play?'position fen '+gameRoot+(playMoves.length?' moves '+playMoves.join(' '):''):'position fen '+job.fen,cmd]})}
-function attachEngine(legacy=false,forcedSingle=false){
- if(legacy){cancel();$('status').textContent='Không khởi động được Pikafish. Hãy tải lại ứng dụng.';return}
- if(worker)worker.terminate();ready=false;engineVersion=legacy?'2023 (dự phòng)':'2026';let threads=forcedSingle?1:Math.min(4,Math.max(1,(navigator.hardwareConcurrency||2)-1));engineThreads=1;
- worker=new Worker('engine2026/worker.js');$('status').textContent=legacy?'Đang tải engine dự phòng 2023 (~18 MB)…':'Đang tải NNUE 2026 (~50 MB)…';
- worker.onmessage=e=>{let m=e.data;if(m.progress)$('status').textContent='Đang tải NNUE 2026: '+m.progress+'/'+m.total+' phần…';if(m.ready){ready=true;engineThreads=m.threads||1;if(legacy)worker.postMessage({commands:['uci','isready']});startJob();return}if(m.fatal){if(!legacy){if(!forcedSingle&&m.kind==='multi'){attachEngine(false,true);return}attachEngine(true);return}cancel();$('status').textContent='Lỗi engine: '+m.fatal;return}if(m.line&&busy){if(m.line.startsWith('info ')){let depth=+(m.line.match(/\bdepth (\d+)/)?.[1]||0);if(depth>=deepest){deepest=depth;if(!job?.play)showInfo(m.line);else {let v=m.line.match(/\bpv ([a-i][0-9][a-i][0-9])/);if(v){machineCandidate=v[1];$('moveNow').disabled=false}}}}if(m.line.startsWith('bestmove')){let mv=m.line.split(' ')[1];if(job?.play){finish();machineMove(mv);return}if(coords(mv)){if(!pv.length){pv=[mv];best=mv;}if(!job?.continuous||stopping||engineThreads>1){best=mv;$('best').textContent=describe(mv,origin);$('result').hidden=false;$('status').textContent='Đã phân tích xong bằng Pikafish '+engineVersion+' · '+engineThreads+' luồng.';draw();finish()}else{startJob()}}else{$('status').textContent='Engine không tìm thấy nước đi hợp lệ.';finish()}}}};
- worker.onerror=e=>{if(!legacy){attachEngine(true);return}cancel();$('status').textContent='Không tải được engine: '+e.message};
- if(!legacy)worker.postMessage({init:true,threads:1});
+function startJob(){if(!job)return;clearTimeout(timeout);if(job.play){let count=state.filter(Boolean).length;job.time=engineThreads>1?(count>24?3000:2400):(count>24?3800:3000)}$('status').textContent='Pikafish '+engineVersion+' · '+engineThreads+' luồng · đang tính…';let cmd=job.continuous?(engineThreads>1?'go infinite':'go movetime 15000'):'go movetime '+job.time;if(!job.continuous)timeout=setTimeout(()=>{cancel();$('status').textContent='Engine quá thời gian. Thử lại.'},job.time+30000);worker.postMessage({commands:[job.play?'position fen '+gameRoot+(playMoves.length?' moves '+playMoves.join(' '):''):'position fen '+job.fen,cmd]})}
+let forceSingleSession=false,attemptedThreads=1;
+function attachEngine(forceSingle=false){
+ if(worker)worker.terminate();ready=false;engineVersion='2026';
+ let mobile=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+ let threads=forceSingle||forceSingleSession||!window.crossOriginIsolated||typeof SharedArrayBuffer==='undefined'?1:Math.min(mobile?2:4,Math.max(1,navigator.hardwareConcurrency||2));
+ attemptedThreads=threads;engineThreads=1;worker=new Worker('engine2026/worker.js?v=6');
+ $('status').textContent=threads>1?'Đang bật Pikafish '+threads+' luồng…':'Đang tải Pikafish…';
+ let thisWorker=worker;
+ function failure(message){if(worker!==thisWorker)return;if(threads>1){forceSingleSession=true;attachEngine(true);return}cancel();$('status').textContent='Không khởi động được Pikafish: '+message}
+ worker.onmessage=e=>{
+  if(worker!==thisWorker)return;let m=e.data;
+  if(m.progress)$('status').textContent='Đang nạp NNUE '+m.progress+'/'+m.total+'…';
+  if(m.ready){ready=true;engineThreads=m.threads||1;$('engineSpeed').textContent='Pikafish · '+engineThreads+' luồng';if(job)startJob();else $('status').textContent='AI đã sẵn sàng.';return}
+  if(m.fatal){failure(m.fatal);return}
+  if(!m.line||!busy)return;
+  if(m.line.startsWith('info ')){
+   let depth=+(m.line.match(/\bdepth (\d+)/)?.[1]||0);
+   if(depth>=deepest){deepest=depth;
+    if(!job?.play)showInfo(m.line);else{
+     let v=m.line.match(/\bpv ([a-i][0-9][a-i][0-9])/);
+     if(v){machineCandidate=v[1];$('status').textContent='AI '+sideName(side)+' · D'+depth+' · '+describe(machineCandidate,state);updateMoveButton();if(wantMoveNow){let mv=machineCandidate,one=job.oneShot;cancel();machineMove(mv,one);return}}
+    }
+   }
+  }
+  if(m.line.startsWith('bestmove')){
+   let mv=m.line.split(' ')[1];
+   if(job?.play){let one=job.oneShot;finish();machineMove(mv,one);return}
+   if(coords(mv)){if(!pv.length){pv=[mv];best=mv;}best=mv;$('best').textContent=describe(mv,origin);$('result').hidden=false;$('status').textContent='Đã phân tích xong · Pikafish '+engineThreads+' luồng.';draw();finish()}
+   else{$('status').textContent='Engine không tìm thấy nước đi hợp lệ.';finish()}
+  }
+ };
+ worker.onerror=e=>failure(e.message||'Lỗi tải dữ liệu');
+ worker.postMessage({init:true,threads});
 }
 $('analyse').onclick=()=>{try{validate()}catch(e){$('status').textContent=e.message;return}resetAnalysis();deepest=0;stopping=false;origin=state.slice();originSide=side;replayStep=0;busy=true;$('analyse').disabled=true;$('stop').hidden=false;let strength='30000';job={fen:fen(),time:Number(strength)||15000,continuous:strength==='continuous'};timeout=setTimeout(()=>{cancel();$('status').textContent='Hết thời gian tải engine. Kiểm tra mạng và thử lại.'},180000);if(!worker)attachEngine();else if(ready)startJob()};
 $('stop').onclick=()=>{if(!busy)return;if(engineThreads>1&&ready&&job?.continuous){stopping=true;worker.postMessage({commands:['stop']});$('status').textContent='Đang dừng…';setTimeout(()=>{if(stopping&&busy)cancel()},3000)}else{cancel();$('status').textContent=best?'Đã dừng · giữ kết quả gần nhất.':'Đã dừng phân tích.'}};
@@ -134,7 +160,7 @@ async function readBoard(automatic=false,token=scanGeneration){
 $('scan').onclick=()=>readBoard(false);
 // Board workspace and game history
 let playMode=false,gameOver=false,playMoves=[],playHistory=[],lastMove=null;
-let ai={w:false,b:true},analysisOn=false,gameRoot=initial+' w - - 0 1',review=null,replayTimer=null,machineCandidate=null;
+let ai={w:false,b:true},analysisOn=false,gameRoot=initial+' w - - 0 1',review=null,replayTimer=null,machineCandidate=null,wantMoveNow=false;
 const sideName=s=>s==='w'?'Đỏ':'Đen';
 function updateTurn(){
  $('turnText').textContent=gameOver&&playMode?'Ván cờ kết thúc':sideName(side)+' tới lượt'+(playMode&&checked(state,side)?' · bị chiếu':'')+(playMode&&ai[side]&&review===null?' · AI':'');
@@ -145,8 +171,9 @@ function syncMode(){
  for(let id of ['playControls','timeline','saveGame','savedPanel'])$(id).hidden=!playMode;
  $('playTab').classList.toggle('active',playMode);$('scanTab').classList.toggle('active',!playMode);
  for(let [id,on] of [['playRed',ai.w],['playBlack',ai.b],['analysisToggle',analysisOn]]){$(id).classList.toggle('chosen',on);$(id).setAttribute('aria-pressed',on)}
- $('retryMachine').hidden=true;$('moveNow').disabled=!machineCandidate||!busy||!job?.play;
+ $('retryMachine').hidden=true;updateMoveButton();
 }
+function updateMoveButton(){$('moveNow').disabled=!playMode||gameOver||review!==null;$('moveNow').textContent=busy&&job?.play?'Đi ngay':'Máy đi';}
 function clearReplay(){if(replayTimer){clearInterval(replayTimer);replayTimer=null}$('autoReplay').textContent='Tự xem'}
 function currentPly(){return review===null?playMoves.length:review}
 function renderHistory(){$('swapTurn').hidden=!playMode||playMoves.length!==0;
@@ -168,8 +195,8 @@ function switchMode(want){
 }
 function startAnalysis(){if(!busy){$('analyse').click()}}
 function advance(){
- draw();renderHistory();$('retryMachine').hidden=true;$('moveNow').disabled=true;
- if(!hasLegal(state,side)){gameOver=true;updateTurn();$('status').textContent=sideName(other(side))+' thắng — '+sideName(side)+' hết nước đi.';return}
+ draw();renderHistory();$('retryMachine').hidden=true;updateMoveButton();
+ if(!hasLegal(state,side)){gameOver=true;updateTurn();updateMoveButton();$('status').textContent=sideName(other(side))+' thắng — '+sideName(side)+' hết nước đi.';return}
  if(review!==null){$('status').textContent='Đang xem nước '+review+'/'+playMoves.length;if(analysisOn)startAnalysis();return}
  if(ai[side]){machineThink();return}
  $('status').textContent=checked(state,side)?'Đang bị chiếu. Hãy đỡ chiếu.':'Chạm quân rồi chọn điểm đến.';
@@ -188,16 +215,16 @@ function commitMove(a,b){
  playHistory.push({state:state.slice(),side,lastMove});
  lastMove=moveCode(a,b);playMoves.push(lastMove);state[b]=state[a];state[a]='';side=other(side);selected=-1;best=null;pv=[];origin=null;$('result').hidden=true;$('liveStat').hidden=true;draw();
 }
-function machineThink(){
- if(!playMode||gameOver||!ai[side]||busy||review!==null)return;
- $('retryMachine').hidden=true;deepest=0;origin=state.slice();originSide=side;busy=true;machineCandidate=null;$('stop').hidden=false;$('analyse').disabled=true;$('moveNow').disabled=true;
- job={fen:fen(),time:5000,continuous:false,play:true};$('status').textContent='Máy đang suy nghĩ…';
+function machineThink(oneShot=false){
+ if(!playMode||gameOver||(!oneShot&&!ai[side])||busy||review!==null)return;
+ $('retryMachine').hidden=true;deepest=0;origin=state.slice();originSide=side;busy=true;machineCandidate=null;wantMoveNow=false;$('stop').hidden=false;$('analyse').disabled=true;
+ job={fen:fen(),time:3000,continuous:false,play:true,oneShot};updateMoveButton();$('status').textContent='Máy đang suy nghĩ…';
  timeout=setTimeout(()=>{cancel();$('status').textContent='Tải engine quá lâu. Bấm Máy đi tiếp.'},180000);
  if(!worker)attachEngine();else if(ready)startJob();
 }
-function machineMove(m){
- $('moveNow').disabled=true;machineCandidate=null;
- if(!playMode||!ai[side]||review!==null)return;
+function machineMove(m,oneShot=false){
+ machineCandidate=null;wantMoveNow=false;
+ if(!playMode||(!oneShot&&!ai[side])||review!==null)return;
  const ij=coords(m);
  if(!ij||!legalMove(state,ij[0],ij[1],side)){
  if(!hasLegal(state,side)){advance();return}
@@ -215,8 +242,8 @@ function resume(){
  if(busy)cancel();clearReplay();review=null;gameOver=false;advance();
 }
 function toggleAi(s){
- if(busy)cancel();clearReplay();ai[s]=!ai[s];if(ai[s])analysisOn=false;if(!ai.w&&!ai.b)machineCandidate=null;syncMode();
- if(review!==null&&review===playMoves.length)review=null;advance();
+ let candidate=!ai[s]&&s===side&&review===null&&deepest>=15?usableBest():null;if(busy)cancel();clearReplay();ai[s]=!ai[s];if(ai[s])analysisOn=false;if(!ai.w&&!ai.b)machineCandidate=null;syncMode();
+ if(review!==null&&review===playMoves.length)review=null;if(candidate&&ai[side]){machineMove(candidate);return}advance();
 }
 function toggleAnalysis(){
  if(busy)cancel();analysisOn=!analysisOn;if(analysisOn){ai.w=ai.b=false}else resetAnalysis();syncMode();advance();
@@ -226,7 +253,17 @@ $('start').onclick=()=>playMode?newGame():editStart();
 $('undo').onclick=()=>{if(!playMode){editUndo();return}let i=currentPly()-1;if(i<0)return;if(ai.w!==ai.b&&i>0){let h=playHistory[i];if(h&&ai[h.side])i--}seek(i);playMoves.length=i;playHistory.length=i;review=null;advance()};
 $('playTab').onclick=()=>switchMode(true);$('scanTab').onclick=()=>switchMode(false);$('fixRecognition').onclick=()=>{switchMode(false);$('editor').open=true;};
 $('playRed').onclick=()=>toggleAi('w');$('playBlack').onclick=()=>toggleAi('b');$('analysisToggle').onclick=toggleAnalysis;
-$('moveNow').onclick=()=>{if(busy&&job?.play&&machineCandidate){let m=machineCandidate;cancel();machineMove(m)}};
+function usableBest(){return best&&origin&&originSide===side&&origin.every((p,i)=>p===state[i])&&coords(best)&&legalMove(state,...coords(best),side)?best:null}
+$('moveNow').onclick=()=>{
+ if(!playMode||gameOver||review!==null)return;
+ if(busy&&job?.play){
+  if(machineCandidate&&deepest>=5){let m=machineCandidate,one=job.oneShot;cancel();machineMove(m,one)}else{wantMoveNow=true;$('status').textContent='Máy sẽ đi ngay khi có kết quả.'}
+  return;
+ }
+ let m=usableBest();
+ if(m&&deepest>=8){if(busy)cancel();machineMove(m,true);return}
+ if(busy)cancel();machineThink(true);
+};
 $('retryMachine').onclick=()=>{if(review!==null&&review===playMoves.length)resume();else machineThink()};
 $('firstMove').onclick=()=>seek(0);$('prevMove').onclick=()=>seek(currentPly()-1);$('nextMove').onclick=()=>seek(currentPly()+1);$('lastMove').onclick=()=>{seek(playMoves.length);resume()};
 $('autoReplay').onclick=()=>{if(replayTimer){clearReplay();return}if(currentPly()===playMoves.length)seek(0);$('autoReplay').textContent='Dừng xem';replayTimer=setInterval(()=>{if(currentPly()>=playMoves.length){clearReplay();return}seek(currentPly()+1,true)},900)};
@@ -248,5 +285,16 @@ $('exportGame').onclick=()=>{let u=URL.createObjectURL(new Blob([JSON.stringify(
 $('importGame').onchange=async e=>{try{let f=e.target.files[0];if(f)loadGame(JSON.parse(await f.text()))}catch(err){$('status').textContent=err.message}finally{e.target.value=''}};
 renderSaves();switchMode(true);
 for(let [id,colour] of [['red','w'],['black','b']])$(id).onclick=()=>{if(side!==colour){setSide(colour);$('analyse').click()}};
-if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(()=>navigator.serviceWorker.ready).then(async()=>{const c=await caches.open('cotuong-pl-v5');if(await c.match(new URL('engine2026/pikafish.nnue.part006',location.href)))$('offline').textContent='Đã lưu dữ liệu offline';else $('offline').textContent='Đang lưu dữ liệu offline…';navigator.serviceWorker.addEventListener('message',e=>{if(e.data==='offline-ready')$('offline').textContent='Đã lưu dữ liệu offline';if(e.data==='offline-failed')$('offline').textContent='Chưa lưu đủ dữ liệu, cần kết nối mạng';});navigator.serviceWorker.controller?.postMessage('cache-engine');}).catch(()=>{$('offline').textContent='Offline chưa sẵn sàng';});}
-
+if('serviceWorker' in navigator){
+ let interacted=false;for(let ev of ['pointerdown','keydown','change'])document.addEventListener(ev,()=>{interacted=true},{capture:true,once:true});
+ function optimize(){if(!crossOriginIsolated&&!interacted&&!busy&&!sessionStorage.getItem('pl-v6-isolation')){sessionStorage.setItem('pl-v6-isolation','1');location.reload();return true}return false}
+ function warm(){if(!worker&&!busy&&!interacted&&playMode)attachEngine()}
+ navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(()=>navigator.serviceWorker.ready).then(async()=>{
+  if(navigator.serviceWorker.controller&&optimize())return;
+  const c=await caches.open('cotuong-pl-v6');
+  if(await c.match(new URL('engine2026/pikafish.nnue.part006',location.href))){$('offline').textContent='Đã lưu dữ liệu offline';warm()}else $('offline').textContent='Đang lưu dữ liệu offline…';
+  navigator.serviceWorker.addEventListener('message',e=>{if(e.data==='offline-ready'){$('offline').textContent='Đã lưu dữ liệu offline';if(!optimize())warm()}if(e.data==='offline-failed')$('offline').textContent='Chưa lưu đủ dữ liệu, cần kết nối mạng';});
+  navigator.serviceWorker.controller?.postMessage('cache-engine');
+ }).catch(()=>{$('offline').textContent='Offline chưa sẵn sàng'});
+ navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!optimize())navigator.serviceWorker.controller?.postMessage('cache-engine')});
+}

@@ -13,3 +13,6 @@ Tải/chụp ảnh ngay tại bàn cờ. Dò lưới tự động bằng chiếu
 
 ## Nhận diện v5
 Cải thiện nhận dạng quân viền nổi, chữ thư pháp và các nét trang trí trên bàn. Chỉ lưu đặc trưng chữ dùng cho nhận dạng, không lưu ảnh người dùng trong repository. Kiểm tra các ô hợp lệ của Sĩ, Tượng và Tốt để giảm nhận nhầm. Đã kiểm thử ảnh mẫu thực tế 14 quân và các biến thể cắt, giảm sáng, thu nhỏ.
+
+## Tốc độ và Máy đi v6
+Bản WebAssembly đa luồng được bật khi trình duyệt hỗ trợ cross-origin isolation; tối đa hai luồng trên iPhone/iPad, tối đa bốn trên máy tính. Tự dùng một luồng nếu không hỗ trợ hoặc khởi tạo thất bại. Dùng service worker thêm COOP/COEP trong HTTPS, tự tải lại một lần lúc rảnh để bật hỗ trợ. Tự nạp engine khi rảnh; dùng lại engine giữa lượt. Chế độ đấu tự tính khoảng 2,4–3,8 giây tùy số quân và số luồng; phân tích sâu vẫn 30 giây. Nút Máy đi thực hiện kết quả từ Pikafish ở thế hiện tại hoặc bắt đầu tìm nước nếu chưa có, kể cả sau khi nhận diện ảnh. Chưa đo trực tiếp tốc độ trên iPhone thật.
