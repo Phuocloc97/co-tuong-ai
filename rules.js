@@ -20,3 +20,13 @@ function checked(pos,s){const k=pos.indexOf(s==='w'?'K':'k');return k<0||pos.som
 function legalMove(pos,a,b,s){if(colour(pos[a])!==s||!pseudo(pos,a,b)||pos[b]?.toUpperCase()==='K')return false;let n=pos.slice();n[b]=n[a];n[a]='';return !checked(n,s)}
 function hasLegal(pos,s){return pos.some((p,a)=>colour(p)===s&&pos.some((_,b)=>legalMove(pos,a,b,s)))}
 function moveCode(a,b){return [a,b].map(i=>String.fromCharCode(97+i%9)+(9-Math.floor(i/9))).join('')}
+// Piece squares that are reachable under Xiangqi geometry.
+function placementOK(p,i){
+ let x=i%9,y=Math.floor(i/9);if(colour(p)==='w')y=9-y;
+ switch(p.toUpperCase()){
+ case 'A':return (y===1&&x===4)||((y===0||y===2)&&(x===3||x===5));
+ case 'B':return (y===0&&(x===2||x===6))||(y===2&&(x===0||x===4||x===8))||(y===4&&(x===2||x===6));
+ case 'P':return y>=3&&(y>=5||x%2===0);
+ default:return true;
+ }
+}

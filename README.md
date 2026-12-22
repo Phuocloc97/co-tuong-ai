@@ -10,3 +10,6 @@ Chọn bên đỏ hoặc đen, chạm quân và ô đích. Pikafish tự đánh 
 
 ## Tự nhận diện v4
 Tải/chụp ảnh ngay tại bàn cờ. Dò lưới tự động bằng chiếu ảnh theo hai trục, xoay, tìm bề mặt và hiệu chỉnh phối cảnh; nhận quân qua mẫu chữ. Nếu thế cờ hợp lệ, chuyển trực tiếp sang phân tích. Có Đổi lượt và Sửa quân. Kiểm thử trên ảnh mẫu và các biến thể tổng hợp (ảnh có giao diện xung quanh, xoay 180 độ, xoay nhẹ, phối cảnh và giữa trận). Với ảnh thật/chữ lạ có thể cần chụp lại hoặc sửa quân; không cam kết nhận đúng mọi ảnh.
+
+## Nhận diện v5
+Cải thiện nhận dạng quân viền nổi, chữ thư pháp và các nét trang trí trên bàn. Chỉ lưu đặc trưng chữ dùng cho nhận dạng, không lưu ảnh người dùng trong repository. Kiểm tra các ô hợp lệ của Sĩ, Tượng và Tốt để giảm nhận nhầm. Đã kiểm thử ảnh mẫu thực tế 14 quân và các biến thể cắt, giảm sáng, thu nhỏ.
