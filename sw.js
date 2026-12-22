@@ -1,4 +1,4 @@
-const name='cotuong-pl-v2', previous='cotuong-pl-v1';
+const name='cotuong-pl-v3', previous='cotuong-pl-v2';
 const shell=['./','index.html','app.js','rules.js','style.css','manifest.json','icon.png','sample.jpg','templates.json','engine2026/worker.js','engine2026/pikafish.js','engine2026/pikafish.wasm'];
 const net=Array.from({length:6},(_,i)=>'engine2026/pikafish.nnue.part'+String(i+1).padStart(3,'0'));
 let downloading;

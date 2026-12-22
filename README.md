@@ -4,3 +4,6 @@ Mã nguồn engine, thông tin build và giấy phép: [SOURCE](engine2026/SOURC
 
 ## Đấu với máy
 Chọn bên đỏ hoặc đen, chạm quân và ô đích. Pikafish tự đánh sau 5 giây suy nghĩ; phân tích ảnh vẫn 30 giây. Có kiểm tra luật đi quân, chiếu, hết nước đi và hoàn tác một lượt. Chưa phân xử chuyên sâu luật lặp lại (trường chiếu, trường tróc).
+
+## Bàn cờ v3
+Điều khiển AI riêng từng bên, phân tích thế cờ sau nước đi, xem lại biên bản từng nước hoặc tự phát lại. Lưu/nhập/xuất biên bản JSON cục bộ. Nhập vị trí bằng ảnh hoặc FEN, sửa quân rồi chuyển sang bàn cờ. Mũi tên xanh là nước chính và mũi tên cam nét đứt là dự đoán trả lời. Không có kho cờ đám mây, bộ khai cuộc trực tuyến hoặc chấm lỗi toàn ván.
