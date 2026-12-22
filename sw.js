@@ -1,5 +1,5 @@
-const name='cotuong-pl-v3', previous='cotuong-pl-v2';
-const shell=['./','index.html','app.js','rules.js','style.css','manifest.json','icon.png','sample.jpg','templates.json','engine2026/worker.js','engine2026/pikafish.js','engine2026/pikafish.wasm'];
+const name='cotuong-pl-v4', previous='cotuong-pl-v3';
+const shell=['./','index.html','app.js','rules.js','detect.js','style.css','manifest.json','icon.png','sample.jpg','templates.json','engine2026/worker.js','engine2026/pikafish.js','engine2026/pikafish.wasm'];
 const net=Array.from({length:6},(_,i)=>'engine2026/pikafish.nnue.part'+String(i+1).padStart(3,'0'));
 let downloading;
 async function cacheEngine(){if(downloading)return downloading;downloading=(async()=>{let cache=await caches.open(name);try{let old=await caches.open(previous);for(const path of net){if(!await cache.match(path)){let hit=await old.match(path);if(hit)await cache.put(path,hit);else await cache.add(path)}}await caches.delete(previous);for(let c of await clients.matchAll())c.postMessage('offline-ready')}catch(e){for(let c of await clients.matchAll())c.postMessage('offline-failed')}finally{downloading=null}})();return downloading;}

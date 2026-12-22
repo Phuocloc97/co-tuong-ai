@@ -38,17 +38,79 @@ function showStep(n){if(playMode)return;if(busy){$('status').textContent='Hãy d
 $('apply').onclick=()=>{if(busy){$('status').textContent='Hãy dừng phân tích trước khi thực hiện nước đi.';return}if(!pv.length||!origin)return;save();state=origin.slice();let [a,b]=coords(pv[0]);state[b]=state[a];state[a]='';setSide(originSide==='w'?'b':'w')};let replayStep=0;$('replay').onclick=()=>{if(pv.length){replayStep=(replayStep+1)%(pv.length+1);showStep(replayStep)}};
 // Calibrated perspective scan. Compare normalized glyphs against real font templates.
 let img=null,corners=[],templates=null;const photo=$('photo'),pc=photo.getContext('2d',{willReadFrequently:true});
-for(let id of ['camera','upload'])$(id).onchange=e=>{let file=e.target.files[0];if(!file)return;let url=URL.createObjectURL(file);img=new Image();img.onload=()=>{URL.revokeObjectURL(url);corners=[];let s=Math.min(1,1200/Math.max(img.width,img.height));photo.width=Math.round(img.width*s);photo.height=Math.round(img.height*s);$('scanArea').hidden=false;guessCorners();if(corners.length===4)$('scan').click()};img.onerror=()=>{$('scanArea').hidden=false;$('scanHint').textContent='Không đọc được ảnh. Hãy thử JPG hoặc PNG.'};img.src=url};
-$('sample').onclick=()=>{img=new Image();img.onload=()=>{photo.width=img.width;photo.height=img.height;corners=[[48,49],[672,49],[672,751],[48,751]];$('scanArea').hidden=false;paintPhoto()};img.src='sample.jpg'};
-function guessCorners(){if(!img)return;pc.drawImage(img,0,0,photo.width,photo.height);let d=pc.getImageData(0,0,photo.width,photo.height),w=d.width,h=d.height,px=new Float64Array(w),py=new Float64Array(h);const l=(x,y)=>{let i=(y*w+x)*4;return (d.data[i]+d.data[i+1]+d.data[i+2])/3};for(let y=2;y<h-2;y+=2)for(let x=2;x<w-2;x+=2){px[x]+=Math.abs(l(x+1,y)-l(x-1,y));py[y]+=Math.abs(l(x,y+1)-l(x,y-1))}function grid(proj,count){let len=proj.length,sm=Array.from(proj,(_,i)=>Math.max(...Array.from({length:7},(_,k)=>proj[Math.max(0,Math.min(len-1,i+k-3))]))),best=null;for(let step=Math.floor(len/(count+3));step<=len/(count-1);step+=1){for(let start=0;start+(count-1)*step<len;start+=2){let vals=Array.from({length:count},(_,i)=>sm[Math.min(len-1,start+Math.round(i*step))]);let score=vals.reduce((a,b)=>a+b,0)/count*.7+Math.min(...vals)*.3;if(!best||score>best.score)best={start,step,score}}}return best}let gx=grid(px,9),gy=grid(py,10);if(gx&&gy&&gx.step/gy.step>.65&&gx.step/gy.step<1.55){if(Math.abs(gx.step-gy.step)<=2){let avg=Math.max(gx.step,gy.step);gx.start+=4*(gx.step-avg);gy.start+=4.5*(gy.step-avg);gy.start=Math.floor(gy.start);gx.step=gy.step=avg}corners=[[gx.start,gy.start],[gx.start+gx.step*8,gy.start],[gx.start+gx.step*8,gy.start+gy.step*9],[gx.start,gy.start+gy.step*9]];paintPhoto();$('scanHint').textContent='Đã ước lượng góc bàn cờ. Kiểm tra dấu xanh, căn lại nếu lệch rồi nhận diện.'}else{corners=[];paintPhoto()}}
-$('autoCorners').onclick=guessCorners;
+let candidates=[],scanGeneration=0;
+async function loadPhoto(file){
+ if(!file)return;let token=++scanGeneration; if(playMode)switchMode(false);if(busy)cancel();
+ $('scanArea').hidden=false;$('scanResult').textContent='Đang tìm bàn cờ và nhận quân…';$('scanHint').textContent='';$('scan').disabled=true;corners=[];candidates=[];$('photoFlip').checked=false;
+ let url=URL.createObjectURL(file),next=new Image();
+ next.onload=async()=>{URL.revokeObjectURL(url);if(token!==scanGeneration)return;img=next;let scale=Math.min(1,1440/Math.max(img.width,img.height));photo.width=Math.round(img.width*scale);photo.height=Math.round(img.height*scale);await autoRead(token)};
+ next.onerror=()=>{URL.revokeObjectURL(url);$('scanResult').textContent='Ảnh không đọc được. Thử JPG hoặc PNG.'};next.src=url;
+}
+for(let id of ['camera','upload','quickCamera','quickUpload'])$(id).onchange=e=>{let f=e.target.files[0];e.target.value='';loadPhoto(f)};
+$('sample').onclick=async()=>{let r=await fetch('sample.jpg');loadPhoto(await r.blob())};
+async function autoRead(token=scanGeneration){
+ $('scanResult').textContent='Đang tự dò đường kẻ và góc bàn…';await new Promise(r=>setTimeout(r,40));
+ try{pc.drawImage(img,0,0,photo.width,photo.height);let data=pc.getImageData(0,0,photo.width,photo.height);
+ candidates=axisBoards(data);if(!candidates.length)candidates=detectBoards(data);
+ if(token!==scanGeneration)return;
+ if(!candidates.length){$('scanResult').textContent='Chưa tìm thấy bàn cờ rõ ràng. Hãy thử ảnh chụp đầy đủ bàn, ít nghiêng và rõ chữ.';corners=[];paintPhoto();return}
+ corners=candidates[0];await readBoard(true,token)
+ }catch(e){$('scanResult').textContent='Không đọc được bàn cờ: '+e.message}
+}
+$('autoCorners').onclick=()=>autoRead();
 function paintPhoto(){if(!img)return;pc.drawImage(img,0,0,photo.width,photo.height);pc.strokeStyle='#19dca0';pc.fillStyle='#19dca0';pc.lineWidth=3;corners.forEach(([x,y],i)=>{pc.beginPath();pc.arc(x,y,7,0,Math.PI*2);pc.fill();pc.font='bold 23px sans-serif';pc.fillText(i+1,x+10,y-9)});if(corners.length===4){pc.beginPath();corners.forEach(([x,y],i)=>i?pc.lineTo(x,y):pc.moveTo(x,y));pc.closePath();pc.stroke()}$('scanHint').textContent=corners.length===4?'Đã căn 4 góc. Bấm nhận diện.':'Chạm giao điểm '+['trên trái','trên phải','dưới phải','dưới trái'][corners.length]+' của bàn cờ.';$('scan').disabled=corners.length!==4}
 photo.onclick=e=>{if(corners.length===4)return;let r=photo.getBoundingClientRect();corners.push([(e.clientX-r.left)*photo.width/r.width,(e.clientY-r.top)*photo.height/r.height]);paintPhoto()};$('resetCorners').onclick=()=>{corners=[];paintPhoto()};
 function homography(q){let A=[],uv=[[0,0],[8,0],[8,9],[0,9]];uv.forEach(([u,v],i)=>{let [x,y]=q[i];A.push([u,v,1,0,0,0,-u*x,-v*x,x],[0,0,0,u,v,1,-u*y,-v*y,y])});for(let i=0;i<8;i++){let m=i;for(let j=i+1;j<8;j++)if(Math.abs(A[j][i])>Math.abs(A[m][i]))m=j;[A[i],A[m]]=[A[m],A[i]];let n=A[i][i];if(Math.abs(n)<1e-7)throw Error('Bốn góc không hợp lệ.');A[i]=A[i].map(x=>x/n);for(let j=0;j<8;j++)if(j!==i){let v=A[j][i];A[j]=A[j].map((x,k)=>x-v*A[i][k])}}let h=A.map(r=>r[8]);return (u,v)=>{let d=h[6]*u+h[7]*v+1;return [(h[0]*u+h[1]*v+h[2])/d,(h[3]*u+h[4]*v+h[5])/d]}}
 function normalize(mask,N){let x0=N,y0=N,x1=-1,y1=-1,count=0;for(let y=0;y<N;y++)for(let x=0;x<N;x++)if(mask[y*N+x]){x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y);count++}if(x1-x0<5||y1-y0<5||count<22)return null;let arr=[];for(let y=0;y<20;y++)for(let x=0;x<20;x++){let xx=x0+(x1-x0)*x/19,yy=y0+(y1-y0)*y/19;arr.push(mask[Math.round(yy)*N+Math.round(xx)]?255:0)}return arr}
 function match(arr,t){let dot=0,a=0,b=0;for(let i=0;i<400;i++){dot+=arr[i]*t[i];a+=arr[i]**2;b+=t[i]**2}return dot/Math.sqrt(a*b||1)}
-$('scan').onclick=async()=>{try{$('scan').disabled=true;$('scanResult').textContent='Đang đọc quân cờ…';if(!templates)templates=await fetch('templates.json').then(r=>r.json()).then(ts=>ts.concat(ts.map(([p,t])=>[p,t.slice().reverse()])));pc.drawImage(img,0,0,photo.width,photo.height);let data=pc.getImageData(0,0,photo.width,photo.height),map=homography(corners),N=40;function sample(u,v){let [x,y]=map(u,v);x=Math.max(0,Math.min(data.width-1,Math.round(x)));y=Math.max(0,Math.min(data.height-1,Math.round(y)));let i=(y*data.width+x)*4;return [data.data[i],data.data[i+1],data.data[i+2]]}let found=Array(90).fill(''),uncertain=0;for(let y=0;y<10;y++)for(let x=0;x<9;x++){let pixels=[],reds=0,ring=0;for(let k=0;k<20;k++){let t=k*Math.PI/10;let lum=r=>sample(x+r*Math.cos(t),y+r*Math.sin(t)).reduce((a,b)=>a+b,0)/3;let inner=lum(.29),outer=Math.min(lum(.34),lum(.37),lum(.40),lum(.43));if(inner-outer>25)ring++}if(ring<6)continue;for(let j=0;j<N;j++)for(let i=0;i<N;i++){let [r,g,b]=sample(x+(i-(N-1)/2)*.60/N,y+(j-(N-1)/2)*.60/N);let l=(r+g+b)/3;pixels.push({l,red:r-g>38&&r-b>28&&g<140})}let a=pixels.map(p=>p.l).sort((a,b)=>a-b),lo=a[Math.floor(a.length*.12)],hi=a[Math.floor(a.length*.85)];if(hi-lo<26)continue;let threshold=lo+(hi-lo)*.47;let mask=pixels.map((p,i)=>{let dx=i%N-(N-1)/2,dy=Math.floor(i/N)-(N-1)/2;let ink=(p.l<threshold||p.red)&&Math.hypot(dx,dy)<N*.46;if(ink&&p.red)reds++;return ink?1:0});let ink=mask.reduce((s,v)=>s+v,0);if(ink<45||ink>850)continue;let off=mask.filter((v,i)=>v&&Math.abs(i%N-19.5)>4&&Math.abs(Math.floor(i/N)-19.5)>4).length;if(off<22)continue;let arr=normalize(mask,N);if(!arr)continue;let red=reds/ink>.22;let candidates=templates.filter(([p])=>(p===p.toUpperCase())===red).map(([p,t])=>[p,match(arr,t)]).sort((a,b)=>b[1]-a[1]);let [p,score]=candidates[0];if(score<.40)continue;let idx=y*9+x;if($('photoFlip').checked)idx=89-idx;found[idx]=p;if(score<.65)uncertain++}if(found.indexOf('K')>=0&&found.indexOf('k')>=0&&found.indexOf('K')<found.indexOf('k')){found.reverse();$('photoFlip').checked=!$('photoFlip').checked}
-save();state=found;flip=$('photoFlip').checked;setSide(flip?'b':'w');$('analyse').click();$('scanResult').textContent='Đã gợi ý '+found.filter(Boolean).length+' quân, '+uncertain+' quân có độ tương đồng thấp. Kiểm tra toàn bộ bàn cờ và sửa trước khi phân tích.';paintPhoto();$("scan").disabled=false}catch(e){$('scanResult').textContent='Không thể nhận diện: '+e.message;$('scan').disabled=false}};
+function recognize(data,q){
+ let map=homography(q),N=40;
+ function sample(u,v){let [x,y]=map(u,v);x=Math.max(0,Math.min(data.width-1,Math.round(x)));y=Math.max(0,Math.min(data.height-1,Math.round(y)));let i=(y*data.width+x)*4;return [data.data[i],data.data[i+1],data.data[i+2]]}let found=Array(90).fill(''),uncertain=0,confidence=0;for(let y=0;y<10;y++)for(let x=0;x<9;x++){let pixels=[],reds=0,ring=0;for(let k=0;k<20;k++){let t=k*Math.PI/10;let lum=r=>sample(x+r*Math.cos(t),y+r*Math.sin(t)).reduce((a,b)=>a+b,0)/3;let inner=lum(.29),outer=Math.min(lum(.34),lum(.37),lum(.40),lum(.43));if(inner-outer>25)ring++}if(ring<6)continue;for(let j=0;j<N;j++)for(let i=0;i<N;i++){let [r,g,b]=sample(x+(i-(N-1)/2)*.60/N,y+(j-(N-1)/2)*.60/N);let l=(r+g+b)/3;pixels.push({l,red:r-g>38&&r-b>28&&g<140})}let a=pixels.map(p=>p.l).sort((a,b)=>a-b),lo=a[Math.floor(a.length*.12)],hi=a[Math.floor(a.length*.85)];if(hi-lo<26)continue;let threshold=lo+(hi-lo)*.47;let mask=pixels.map((p,i)=>{let dx=i%N-(N-1)/2,dy=Math.floor(i/N)-(N-1)/2;let ink=(p.l<threshold||p.red)&&Math.hypot(dx,dy)<N*.46;if(ink&&p.red)reds++;return ink?1:0});let ink=mask.reduce((s,v)=>s+v,0);if(ink<45||ink>850)continue;let off=mask.filter((v,i)=>v&&Math.abs(i%N-19.5)>4&&Math.abs(Math.floor(i/N)-19.5)>4).length;if(off<22)continue;let arr=normalize(mask,N);if(!arr)continue;let red=reds/ink>.22;let candidates=templates.filter(([p])=>(p===p.toUpperCase())===red).map(([p,t])=>[p,match(arr,t)]).sort((a,b)=>b[1]-a[1]);let [p,score]=candidates[0];if(score<.40)continue;let idx=y*9+x;found[idx]=p;confidence+=score;if(score<.65)uncertain++}
+ let reversed=found.indexOf('K')>=0&&found.indexOf('k')>=0&&found.indexOf('K')<found.indexOf('k');
+ if(reversed)found.reverse();
+ let count=found.filter(Boolean).length,valid=true,penalty=0;
+ for(let king of ['K','k']){let idx=found.indexOf(king),x=idx%9,y=Math.floor(idx/9);if(found.filter(p=>p===king).length!==1||x<3||x>5||(king==='K'?y<7:y>2)){valid=false;penalty+=6}}
+ for(let p of 'ABNRCPabnrcp'){let max=p.toUpperCase()==='P'?5:2,n=found.filter(x=>x===p).length;if(n>max){penalty+=n-max;valid=false}}
+ if(valid){let a=found.indexOf('K'),b=found.indexOf('k');if(a%9===b%9&&!found.some((p,i)=>p&&i>b&&i<a&&i%9===a%9)){valid=false;penalty+=5}}
+ return {found,count,valid,uncertain,confidence,reversed,quality:confidence-penalty*3+(valid?5:0)};
+}
+async function readBoard(automatic=false,token=scanGeneration){
+ try{
+ $('scan').disabled=true;$('scanResult').textContent='Đang nhận diện quân cờ…';
+ if(!templates)templates=await fetch('templates.json').then(r=>r.json()).then(ts=>ts.concat(ts.map(([p,t])=>[p,t.slice().reverse()])));
+ if(token!==scanGeneration)return;
+ pc.drawImage(img,0,0,photo.width,photo.height);let data=pc.getImageData(0,0,photo.width,photo.height),options=automatic?candidates:[corners];
+ let best=null;
+ for(let q of options){
+  let r=recognize(data,q);if(!best||r.quality>best.quality)best={...r,q};
+  if(r.valid&&r.count===32&&r.uncertain===0)break;
+ }
+ if(automatic&&(!best||!best.valid||best.uncertain>2)){
+ for(let q of detectBoards(data)){let r=recognize(data,q);if(!best||r.quality>best.quality)best={...r,q};if(r.valid&&r.count===32&&r.uncertain<=1)break}
+ }
+ if(automatic&&(!best||!best.valid||best.uncertain>2)){
+ for(let q of surfaceBoards(data)){let r=recognize(data,q);if(!best||r.quality>best.quality)best={...r,q};if(r.valid&&r.count===32&&r.uncertain<=1)break}
+ }
+ if(automatic&&(!best||!best.valid||best.uncertain>2)){
+ for(let q of perspectiveBoards(data,options)){let r=recognize(data,q);if(!best||r.quality>best.quality)best={...r,q}}
+ }
+ if(!best||best.count<2)throw Error('Không nhận ra quân cờ. Hãy thử ảnh rõ hơn.');
+ if(!automatic&&$('photoFlip').checked!==best.reversed){best.found.reverse();best.reversed=$('photoFlip').checked}
+ corners=best.q;$('photoFlip').checked=best.reversed;save();state=best.found;flip=best.reversed;
+ let suggested=best.reversed?'b':'w';if(best.valid&&checked(state,other(suggested))&&!checked(state,suggested))suggested=other(suggested);setSide(suggested);paintPhoto();
+ const summary='Nhận diện '+best.count+' quân'+(best.uncertain?', '+best.uncertain+' quân cần kiểm tra':'')+'.';
+ $('scanResult').textContent=summary;
+ // Import immediately when plausible. The side to move can be corrected with a single tap.
+ if(automatic&&best.valid&&best.uncertain<=Math.max(2,Math.floor(best.count*.18))&&!checked(state,other(side))){
+  let root=fen();boardBackup=null;playMode=true;ai.w=ai.b=false;analysisOn=true;newGame(root);$('recognitionStatus').textContent=summary+' Kiểm tra lại quân và bên tới lượt.';$('recognitionStatus').hidden=false;$('fixRecognition').hidden=false;
+ }else{
+  $('recognitionStatus').hidden=true;$('fixRecognition').hidden=true;$('editor').open=true;
+  $('scanResult').textContent=summary+' Kiểm tra và sửa quân nếu cần, rồi bấm “Dùng thế cờ”.';
+  $('analyse').click();
+ }
+ }catch(e){$('scanResult').textContent='Không thể nhận diện: '+e.message}finally{$('scan').disabled=corners.length!==4}
+}
+$('scan').onclick=()=>readBoard(false);
 // Board workspace and game history
 let playMode=false,gameOver=false,playMoves=[],playHistory=[],lastMove=null;
 let ai={w:false,b:true},analysisOn=false,gameRoot=initial+' w - - 0 1',review=null,replayTimer=null,machineCandidate=null;
@@ -57,7 +119,7 @@ function updateTurn(){
  $('turnText').textContent=gameOver&&playMode?'Ván cờ kết thúc':sideName(side)+' tới lượt'+(playMode&&checked(state,side)?' · bị chiếu':'')+(playMode&&ai[side]&&review===null?' · AI':'');
 }
 function syncMode(){
- document.body.classList.toggle('play',playMode);
+ document.body.classList.toggle('play',playMode);if(!playMode){$('recognitionStatus').hidden=true;$('fixRecognition').hidden=true}
  for(let id of ['scanPanel','editor','clear','analysisControls','fenPanel'])$(id).hidden=playMode;
  for(let id of ['playControls','timeline','saveGame','savedPanel'])$(id).hidden=!playMode;
  $('playTab').classList.toggle('active',playMode);$('scanTab').classList.toggle('active',!playMode);
@@ -66,14 +128,14 @@ function syncMode(){
 }
 function clearReplay(){if(replayTimer){clearInterval(replayTimer);replayTimer=null}$('autoReplay').textContent='Tự xem'}
 function currentPly(){return review===null?playMoves.length:review}
-function renderHistory(){
+function renderHistory(){$('swapTurn').hidden=!playMode||playMoves.length!==0;
  let list=$('moveList'),current=currentPly();list.replaceChildren();
  for(let [i,m] of ['Khai cuộc',...playMoves].entries()){let b=document.createElement('button');b.textContent=i?i+'. '+m:m;b.classList.toggle('chosen',i===current);b.onclick=()=>seek(i);list.append(b)}
  let active=list.children[current];if(active)list.scrollLeft=Math.max(0,active.offsetLeft-list.offsetLeft-list.clientWidth/2);
  $('firstMove').disabled=$('prevMove').disabled=current===0;
  $('nextMove').disabled=current===playMoves.length;$('lastMove').disabled=current===playMoves.length&&review===null;
 }
-function newGame(root=initial+' w - - 0 1'){
+function newGame(root=initial+' w - - 0 1'){$('recognitionStatus').hidden=true;$('fixRecognition').hidden=true;
  if(busy)cancel();clearReplay();review=null;playMoves=[];playHistory=[];gameOver=false;lastMove=null;gameRoot=root;state=parse(root);side=root.split(/\s+/)[1]==='b'?'b':'w';selected=-1;resetAnalysis();syncMode();renderHistory();draw();advance();
 }
 let boardBackup=null;
@@ -141,12 +203,13 @@ function toggleAnalysis(){
 const editStart=$('start').onclick,editUndo=$('undo').onclick;
 $('start').onclick=()=>playMode?newGame():editStart();
 $('undo').onclick=()=>{if(!playMode){editUndo();return}let i=currentPly()-1;if(i<0)return;if(ai.w!==ai.b&&i>0){let h=playHistory[i];if(h&&ai[h.side])i--}seek(i);playMoves.length=i;playHistory.length=i;review=null;advance()};
-$('playTab').onclick=()=>switchMode(true);$('scanTab').onclick=()=>switchMode(false);
+$('playTab').onclick=()=>switchMode(true);$('scanTab').onclick=()=>switchMode(false);$('fixRecognition').onclick=()=>{switchMode(false);$('editor').open=true;};
 $('playRed').onclick=()=>toggleAi('w');$('playBlack').onclick=()=>toggleAi('b');$('analysisToggle').onclick=toggleAnalysis;
 $('moveNow').onclick=()=>{if(busy&&job?.play&&machineCandidate){let m=machineCandidate;cancel();machineMove(m)}};
 $('retryMachine').onclick=()=>{if(review!==null&&review===playMoves.length)resume();else machineThink()};
 $('firstMove').onclick=()=>seek(0);$('prevMove').onclick=()=>seek(currentPly()-1);$('nextMove').onclick=()=>seek(currentPly()+1);$('lastMove').onclick=()=>{seek(playMoves.length);resume()};
 $('autoReplay').onclick=()=>{if(replayTimer){clearReplay();return}if(currentPly()===playMoves.length)seek(0);$('autoReplay').textContent='Dừng xem';replayTimer=setInterval(()=>{if(currentPly()>=playMoves.length){clearReplay();return}seek(currentPly()+1,true)},900)};
+$('swapTurn').onclick=()=>{if(!playMode||playMoves.length)return;if(busy)cancel();side=other(side);if(checked(state,other(side))){side=other(side);$('status').textContent='Không thể đổi lượt vì bên kia đang bị chiếu.';return}gameRoot=fen();gameOver=false;advance()};
 $('usePosition').onclick=()=>{try{validate();if(checked(state,other(side)))throw Error('Bên chưa tới lượt đang bị chiếu. Kiểm tra thế cờ.');let root=fen();boardBackup=null;playMode=true;ai.w=ai.b=false;analysisOn=true;newGame(root)}catch(e){$('status').textContent=e.message}};
 function gameData(){return {root:gameRoot,moves:playMoves.slice(),name:new Date().toLocaleString('vi-VN')}}
 function readSaves(){try{return JSON.parse(localStorage.getItem('pl-cotuong-games')||'[]')}catch{return []}}
@@ -164,5 +227,5 @@ $('exportGame').onclick=()=>{let u=URL.createObjectURL(new Blob([JSON.stringify(
 $('importGame').onchange=async e=>{try{let f=e.target.files[0];if(f)loadGame(JSON.parse(await f.text()))}catch(err){$('status').textContent=err.message}finally{e.target.value=''}};
 renderSaves();switchMode(true);
 for(let [id,colour] of [['red','w'],['black','b']])$(id).onclick=()=>{if(side!==colour){setSide(colour);$('analyse').click()}};
-if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(()=>navigator.serviceWorker.ready).then(async()=>{const c=await caches.open('cotuong-pl-v3');if(await c.match(new URL('engine2026/pikafish.nnue.part006',location.href)))$('offline').textContent='Đã lưu dữ liệu offline';else $('offline').textContent='Đang lưu dữ liệu offline…';navigator.serviceWorker.addEventListener('message',e=>{if(e.data==='offline-ready')$('offline').textContent='Đã lưu dữ liệu offline';if(e.data==='offline-failed')$('offline').textContent='Chưa lưu đủ dữ liệu, cần kết nối mạng';});navigator.serviceWorker.controller?.postMessage('cache-engine');}).catch(()=>{$('offline').textContent='Offline chưa sẵn sàng';});}
+if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(()=>navigator.serviceWorker.ready).then(async()=>{const c=await caches.open('cotuong-pl-v4');if(await c.match(new URL('engine2026/pikafish.nnue.part006',location.href)))$('offline').textContent='Đã lưu dữ liệu offline';else $('offline').textContent='Đang lưu dữ liệu offline…';navigator.serviceWorker.addEventListener('message',e=>{if(e.data==='offline-ready')$('offline').textContent='Đã lưu dữ liệu offline';if(e.data==='offline-failed')$('offline').textContent='Chưa lưu đủ dữ liệu, cần kết nối mạng';});navigator.serviceWorker.controller?.postMessage('cache-engine');}).catch(()=>{$('offline').textContent='Offline chưa sẵn sàng';});}
 

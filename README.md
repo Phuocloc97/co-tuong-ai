@@ -7,3 +7,6 @@ Chọn bên đỏ hoặc đen, chạm quân và ô đích. Pikafish tự đánh 
 
 ## Bàn cờ v3
 Điều khiển AI riêng từng bên, phân tích thế cờ sau nước đi, xem lại biên bản từng nước hoặc tự phát lại. Lưu/nhập/xuất biên bản JSON cục bộ. Nhập vị trí bằng ảnh hoặc FEN, sửa quân rồi chuyển sang bàn cờ. Mũi tên xanh là nước chính và mũi tên cam nét đứt là dự đoán trả lời. Không có kho cờ đám mây, bộ khai cuộc trực tuyến hoặc chấm lỗi toàn ván.
+
+## Tự nhận diện v4
+Tải/chụp ảnh ngay tại bàn cờ. Dò lưới tự động bằng chiếu ảnh theo hai trục, xoay, tìm bề mặt và hiệu chỉnh phối cảnh; nhận quân qua mẫu chữ. Nếu thế cờ hợp lệ, chuyển trực tiếp sang phân tích. Có Đổi lượt và Sửa quân. Kiểm thử trên ảnh mẫu và các biến thể tổng hợp (ảnh có giao diện xung quanh, xoay 180 độ, xoay nhẹ, phối cảnh và giữa trận). Với ảnh thật/chữ lạ có thể cần chụp lại hoặc sửa quân; không cam kết nhận đúng mọi ảnh.
