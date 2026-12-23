@@ -98,17 +98,16 @@ function axisBoards(data){
    if(q.length<3||v>q[q.length-1].v){if(q.some(b=>Math.abs(a-b.a)<3&&b.v>=v))continue;q=q.filter(b=>Math.abs(a-b.a)>=3);q.push({a,v});q.sort((a,b)=>b.v-a.v);q=q.slice(0,3)}
   }return q;
  }
- let hi=Math.min((w-2)/8,(h-2)/9);
- for(let step=Math.max(12,hi*.44);step<=hi;step+=.25){
-   let xs=fits(X,step,9),ys=fits(Y,step,10);
-   for(let x of xs)for(let y of ys){let v=(x.v+y.v)/2+.06*step/hi;all.push({x:x.a,y:y.a,step,v})}
- }
+ let hiX=(w-2)/8,hiY=(h-2)/9,hi=Math.min(hiX,hiY);
+ // Independent pitch matters for camera perspective and folded boards; retain square proposals.
+ function proposals(p,n,max,min){let best=[];for(let step=min;step<=max;step+=.5)for(let f of fits(p,step,n))best.push({...f,step,v:f.v+.035*step/max});best.sort((a,b)=>b.v-a.v);
+ let unique=[];for(let a of best){if(unique.some(b=>Math.abs(a.a-b.a)<3&&Math.abs(a.step-b.step)<.9))continue;unique.push(a);if(unique.length>=28)break}return unique;}
+ let xx=proposals(X,9,hiX,Math.max(12,hi*.55)),yy=proposals(Y,10,hiY,Math.max(12,hi*.55));
+ for(let x of xx)for(let y of yy){let ratio=x.step/y.step;if(ratio>.78&&ratio<1.28)all.push({x:x.a,y:y.a,sx:x.step,sy:y.step,v:(x.v+y.v)/2-.09*Math.abs(Math.log(ratio))})}
+ for(let step=Math.max(12,hi*.44);step<=hi;step+=.5){let xs=fits(X,step,9),ys=fits(Y,step,10);for(let x of xs)for(let y of ys)all.push({x:x.a,y:y.a,sx:step,sy:step,v:(x.v+y.v)/2+.025*step/hi})}
  all.sort((a,b)=>b.v-a.v);let out=[];
- for(let a of all){
-   if(out.some(b=>Math.hypot(a.x-b.x,a.y-b.y)<3&&Math.abs(a.step-b.step)<.6))continue;
-   out.push(a);if(out.length>=12)break;
- }
- return out.map(a=>[[a.x,a.y],[a.x+8*a.step,a.y],[a.x+8*a.step,a.y+9*a.step],[a.x,a.y+9*a.step]]);
+ for(let a of all){if(out.some(b=>Math.hypot(a.x-b.x,a.y-b.y)<3&&Math.abs(a.sx-b.sx)<.9&&Math.abs(a.sy-b.sy)<.9))continue;out.push(a);if(out.length>=18)break;}
+ return out.map(a=>[[a.x,a.y],[a.x+8*a.sx,a.y],[a.x+8*a.sx,a.y+9*a.sy],[a.x,a.y+9*a.sy]]);
 }
 // When the photo is keystoned, refine a straight estimate using progressively
 // narrower bands around the horizontal and vertical lattice lines.
@@ -195,3 +194,4 @@ function surfaceBoards(data){
  }
  return out;
 }
+

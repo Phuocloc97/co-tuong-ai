@@ -88,29 +88,44 @@ function paintPhoto(){if(!img)return;pc.drawImage(img,0,0,photo.width,photo.heig
 photo.onclick=e=>{if(corners.length===4)return;let r=photo.getBoundingClientRect();corners.push([(e.clientX-r.left)*photo.width/r.width,(e.clientY-r.top)*photo.height/r.height]);paintPhoto()};$('resetCorners').onclick=()=>{corners=[];paintPhoto()};
 function homography(q){let A=[],uv=[[0,0],[8,0],[8,9],[0,9]];uv.forEach(([u,v],i)=>{let [x,y]=q[i];A.push([u,v,1,0,0,0,-u*x,-v*x,x],[0,0,0,u,v,1,-u*y,-v*y,y])});for(let i=0;i<8;i++){let m=i;for(let j=i+1;j<8;j++)if(Math.abs(A[j][i])>Math.abs(A[m][i]))m=j;[A[i],A[m]]=[A[m],A[i]];let n=A[i][i];if(Math.abs(n)<1e-7)throw Error('Bốn góc không hợp lệ.');A[i]=A[i].map(x=>x/n);for(let j=0;j<8;j++)if(j!==i){let v=A[j][i];A[j]=A[j].map((x,k)=>x-v*A[i][k])}}let h=A.map(r=>r[8]);return (u,v)=>{let d=h[6]*u+h[7]*v+1;return [(h[0]*u+h[1]*v+h[2])/d,(h[3]*u+h[4]*v+h[5])/d]}}
 function normalize(mask,N){let x0=N,y0=N,x1=-1,y1=-1,count=0;for(let y=0;y<N;y++)for(let x=0;x<N;x++)if(mask[y*N+x]){x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y);count++}if(x1-x0<5||y1-y0<5||count<22)return null;let arr=[];for(let y=0;y<20;y++)for(let x=0;x<20;x++){let xx=x0+(x1-x0)*x/19,yy=y0+(y1-y0)*y/19;arr.push(mask[Math.round(yy)*N+Math.round(xx)]?255:0)}return arr}
-function match(arr,t){let dot=0,a=0,b=0;for(let i=0;i<400;i++){dot+=arr[i]*t[i];a+=arr[i]**2;b+=t[i]**2}return dot/Math.sqrt(a*b||1)}
+const norms=new WeakMap();function norm(a){if(!norms.has(a)){let v=0;for(let i=0;i<a.length;i++)v+=a[i]*a[i];norms.set(a,Math.sqrt(v)||1)}return norms.get(a)}function match(arr,t){let dot=0;for(let i=0;i<400;i++)dot+=arr[i]*t[i];return dot/(norm(arr)*norm(t))}
 function extractGlyph(data,map,x,y,dx=0,dy=0){
  const N=40;
  function sample(u,v){let [x,y]=map(u,v);x=Math.max(0,Math.min(data.width-1,Math.round(x)));y=Math.max(0,Math.min(data.height-1,Math.round(y)));let i=(y*data.width+x)*4;return [data.data[i],data.data[i+1],data.data[i+2]]}
- function ringAt(u,v){let old=0,wide=0;for(let i=0;i<20;i++){let t=i*Math.PI/10,co=Math.cos(t),si=Math.sin(t),lum=r=>sample(u+r*co,v+r*si).reduce((a,b)=>a+b,0)/3;let inner=lum(.29),outer=Math.min(lum(.34),lum(.37),lum(.40),lum(.43));if(inner-outer>25)old++;if(Math.max(lum(.30),lum(.32),lum(.34))-Math.min(lum(.41),lum(.44),lum(.47),lum(.50))>22)wide++}return {old,wide,score:old+wide*.7}}
- let cx=x+dx,cy=y+dy,r=ringAt(cx,cy);
- // The centres of rendered pieces can be slightly offset from the intersections.
- if(r.score<24&&(r.old>=4||r.wide>=6)){for(let ox of [-.035,0,.035])for(let oy of [-.035,0,.035]){if(!ox&&!oy)continue;let z=ringAt(x+dx+ox,y+dy+oy);if(z.score>r.score){r=z;cx=x+dx+ox;cy=y+dy+oy}}}
- if(r.old<8&&!(r.old>=5&&r.wide>=13))return null;
+ function lumAt(u,v){let [x,y]=map(u,v);x=Math.max(0,Math.min(data.width-1,Math.round(x)));y=Math.max(0,Math.min(data.height-1,Math.round(y)));let i=(y*data.width+x)*4;return (data.data[i]+data.data[i+1]+data.data[i+2])/3}
+ function ringAt(u,v){
+  const counts=[0,0,0,0,0],strength=[0,0,0,0,0],quadrants=Array.from({length:5},()=>[0,0,0,0]);
+  for(let i=0;i<24;i++){let t=i*Math.PI/12,co=Math.cos(t),si=Math.sin(t),lum=r=>lumAt(u+r*co,v+r*si);
+   let ls=Array.from({length:15},(_,j)=>lum(.21+j*.02));
+   for(let j=0;j<5;j++){let k=5+j,inner=Math.max(ls[k-3],ls[k-2]),dark=Math.min(ls[k-1],ls[k],ls[k+1]),outer=Math.max(ls[k+2],ls[k+3]),di=inner-dark,doo=outer-dark;
+    if(di>23&&doo>8){counts[j]++;quadrants[j][Math.floor(i/6)]++;strength[j]+=Math.min(70,di)+Math.min(40,doo)}
+   }
+  }
+  let best={score:0,old:0,wide:0,radius:.38};
+  for(let j=0;j<5;j++){let q=quadrants[j],floor=Math.min(...q),score=counts[j]+strength[j]/160+floor*1.2; if(floor===0)score*=.65;if(score>best.score)best={score,old:counts[j],wide:floor,radius:.31+j*.02};}
+  return best;
+ }
+ let cx=x+dx,cy=y+dy;
+ let hint=0;for(let i=0;i<12;i++){let a=i*Math.PI/6,c=Math.cos(a),s=Math.sin(a),l=k=>lumAt(cx+k*c,cy+k*s);if(Math.max(l(.20),l(.29),l(.32))-Math.min(l(.31),l(.35),l(.40),l(.46))>23)hint++}
+ if(hint<2)return null;
+ let r=ringAt(cx,cy),rank=r.score;
+ if(r.old<20||r.wide<4){for(let ox of [-.16,-.08,0,.08,.16])for(let oy of [-.22,-.11,0,.11,.22]){if(!ox&&!oy)continue;let z=ringAt(x+dx+ox,y+dy+oy),v=z.score-2*Math.hypot(ox,oy);if(v>rank){rank=v;r=z;cx=x+dx+ox;cy=y+dy+oy}}}
+ let bx=cx,by=cy;for(let ox of [-.035,0,.035])for(let oy of [-.035,0,.035]){if(!ox&&!oy)continue;let z=ringAt(bx+ox,by+oy),v=z.score-2*Math.hypot(bx+ox-x-dx,by+oy-y-dy);if(v>rank){rank=v;r=z;cx=bx+ox;cy=by+oy}}
+ if(r.old<13||r.wide<2||r.score<31)return null;
  let pixels=[],reds=0;
  for(let j=0;j<N;j++)for(let i=0;i<N;i++){let [r,g,b]=sample(cx+(i-(N-1)/2)*.60/N,cy+(j-(N-1)/2)*.60/N);let l=(r+g+b)/3;pixels.push({l,red:r-g>38&&r-b>28&&g<140})}
  let a=pixels.map(p=>p.l).sort((a,b)=>a-b),lo=a[Math.floor(a.length*.12)],hi=a[Math.floor(a.length*.85)];if(hi-lo<26)return null;
  let threshold=lo+(hi-lo)*.47,mask=pixels.map((p,i)=>{let dx=i%N-(N-1)/2,dy=Math.floor(i/N)-(N-1)/2;let ink=(p.l<threshold||p.red)&&Math.hypot(dx,dy)<N*.46;if(ink&&p.red)reds++;return ink?1:0});
  let ink=mask.reduce((s,v)=>s+v,0);if(ink<45||ink>850)return null;
  let off=mask.filter((v,i)=>v&&Math.abs(i%N-19.5)>4&&Math.abs(Math.floor(i/N)-19.5)>4).length;if(off<22)return null;
- let arr=normalize(mask,N);if(!arr)return null;return {arr,red:reds/ink>.22,ring:r.score};
+ let arr=normalize(mask,N);if(!arr)return null;return {arr,red:reds/ink>.22,ring:r.score,cx,cy};
 }
 function recognize(data,q){
  let map=homography(q),found=Array(90).fill(''),uncertain=0,confidence=0;
  for(let y=0;y<10;y++)for(let x=0;x<9;x++){
-  let f=extractGlyph(data,map,x,y);if(!f)continue;let best=null;
-  for(let [p,t] of templates)if((p===p.toUpperCase())===f.red){let score=match(f.arr,t);if(!best||score>best[1])best=[p,score]}
-  if(!best||best[1]<.52||(f.ring<16&&best[1]<.73))continue;let [p,score]=best;found[y*9+x]=p;confidence+=score;if(score<.65)uncertain++;
+  let f=extractGlyph(data,map,x,y);if(!f)continue;let best=null,byLabel={};
+  for(let [p,t] of templates)if((p===p.toUpperCase())===f.red){let score=match(f.arr,t);if(!best||score>best[1])best=[p,score];byLabel[p]=Math.max(byLabel[p]||0,score)}
+  if(!best||best[1]<.52||(f.ring<22&&best[1]<.73))continue;let [p,score]=best;found[y*9+x]=p;confidence+=score;if(score<.65||Object.entries(byLabel).some(([key,v])=>key!==p&&v>score-.025))uncertain++;
  }
  let reversed=found.indexOf('K')>=0&&found.indexOf('k')>=0&&found.indexOf('K')<found.indexOf('k');
  if(reversed)found.reverse();
@@ -124,21 +139,21 @@ function recognize(data,q){
 async function readBoard(automatic=false,token=scanGeneration){
  try{
  $('scan').disabled=true;$('scanResult').textContent='Đang nhận diện quân cờ…';
- if(!templates)templates=await fetch('templates.json').then(r=>r.json()).then(ts=>ts.concat(ts.map(([p,t])=>[p,t.slice().reverse()])));
+ if(!templates)templates=await fetch('templates.json?v=9').then(r=>r.json()).then(ts=>ts.concat(ts.map(([p,t])=>[p,t.slice().reverse()])));
  if(token!==scanGeneration)return;
  pc.drawImage(img,0,0,photo.width,photo.height);let data=pc.getImageData(0,0,photo.width,photo.height),options=automatic?candidates:[corners];
  let best=null;
  for(let q of options){
   let r=recognize(data,q);if(!best||r.quality>best.quality)best={...r,q};
-  if(r.valid&&r.count===32&&r.uncertain===0)break;
+  if(r.valid&&r.count===32&&r.uncertain<=3)break;
  }
- if(automatic&&(!best||!best.valid||best.uncertain>2)){
+ if(automatic&&(!best||!best.valid||(best.count<32&&best.uncertain>2))){
  for(let q of detectBoards(data)){let r=recognize(data,q);if(!best||r.quality>best.quality)best={...r,q};if(r.valid&&r.count===32&&r.uncertain<=1)break}
  }
- if(automatic&&(!best||!best.valid||best.uncertain>2)){
+ if(automatic&&(!best||!best.valid||(best.count<32&&best.uncertain>2))){
  for(let q of surfaceBoards(data)){let r=recognize(data,q);if(!best||r.quality>best.quality)best={...r,q};if(r.valid&&r.count===32&&r.uncertain<=1)break}
  }
- if(automatic&&(!best||!best.valid||best.uncertain>2)){
+ if(automatic&&(!best||!best.valid||(best.count<32&&best.uncertain>2))){
  for(let q of perspectiveBoards(data,options)){let r=recognize(data,q);if(!best||r.quality>best.quality)best={...r,q}}
  }
  if(!best||best.count<2)throw Error('Không nhận ra quân cờ. Hãy thử ảnh rõ hơn.');
@@ -291,10 +306,11 @@ if('serviceWorker' in navigator){
  function warm(){if(!worker&&!busy&&!interacted&&playMode)attachEngine()}
  navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(()=>navigator.serviceWorker.ready).then(async()=>{
   if(navigator.serviceWorker.controller&&optimize())return;
-  const c=await caches.open('cotuong-pl-v6');
+  const c=await caches.open('cotuong-pl-recognition');
   if(await c.match(new URL('engine2026/pikafish.nnue.part006',location.href))){$('offline').textContent='Đã lưu dữ liệu offline';warm()}else $('offline').textContent='Đang lưu dữ liệu offline…';
   navigator.serviceWorker.addEventListener('message',e=>{if(e.data==='offline-ready'){$('offline').textContent='Đã lưu dữ liệu offline';if(!optimize())warm()}if(e.data==='offline-failed')$('offline').textContent='Chưa lưu đủ dữ liệu, cần kết nối mạng';});
   navigator.serviceWorker.controller?.postMessage('cache-engine');
  }).catch(()=>{$('offline').textContent='Offline chưa sẵn sàng'});
- navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!optimize())navigator.serviceWorker.controller?.postMessage('cache-engine')});
+ navigator.serviceWorker.addEventListener('controllerchange',()=>{if(optimize())return;if(!interacted&&!busy&&!sessionStorage.getItem('pl-recognition-reload')){sessionStorage.setItem('pl-recognition-reload','1');location.reload();return}navigator.serviceWorker.controller?.postMessage('cache-engine')});
 }
+
