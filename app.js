@@ -306,8 +306,7 @@ if('serviceWorker' in navigator){
  function warm(){if(!worker&&!busy&&!interacted&&playMode)attachEngine()}
  navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(()=>navigator.serviceWorker.ready).then(async()=>{
   if(navigator.serviceWorker.controller&&optimize())return;
-  const c=await caches.open('cotuong-pl-recognition');
-  if(await c.match(new URL('engine2026/pikafish.nnue.part006',location.href))){$('offline').textContent='Đã lưu dữ liệu offline';warm()}else $('offline').textContent='Đang lưu dữ liệu offline…';
+  if((await Promise.all(Array.from({length:6},(_,i)=>caches.match(new URL('engine2026/pikafish.nnue.part'+String(i+1).padStart(3,'0'),location.href).href)))).every(Boolean)){$('offline').textContent='Đã lưu dữ liệu offline';warm()}else $('offline').textContent='Đang lưu dữ liệu offline…';
   navigator.serviceWorker.addEventListener('message',e=>{if(e.data==='offline-ready'){$('offline').textContent='Đã lưu dữ liệu offline';if(!optimize())warm()}if(e.data==='offline-failed')$('offline').textContent='Chưa lưu đủ dữ liệu, cần kết nối mạng';});
   navigator.serviceWorker.controller?.postMessage('cache-engine');
  }).catch(()=>{$('offline').textContent='Offline chưa sẵn sàng'});
