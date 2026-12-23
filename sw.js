@@ -1,4 +1,4 @@
-const name='cotuong-pl-v6-donate', previous='cotuong-pl-v6';
+const name='cotuong-pl-v6-share', previous='cotuong-pl-v6-donate';
 const shell=['./','index.html','app.js?v=6','rules.js?v=6','detect.js?v=6','style.css?v=6','manifest.json','icon.png','sample.jpg','ung-ho.png','templates.json','engine2026/worker.js?v=6','engine2026/pikafish.js','engine2026/pikafish.wasm','engine2026/pikafish-mt.js','engine2026/pikafish-mt.wasm'];
 const net=Array.from({length:6},(_,i)=>'engine2026/pikafish.nnue.part'+String(i+1).padStart(3,'0'));
 let downloading;
